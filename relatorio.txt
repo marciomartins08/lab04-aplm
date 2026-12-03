@@ -1,0 +1,220 @@
+1. Definir o que a thread vai fazer
+
+Runnable tLogic = new Runnable() {
+    public void run() {
+        // do some work
+    }
+};
+
+Aqui você cria um objeto Runnable, que é uma interface com um único método, run(). Dentro de run() fica o código que a thread vai executar (no exemplo, só um comentário "faça algum trabalho"). Esse objeto guarda a lógica da thread, mas ainda não executa nada.
+
+2. Criar a thread e iniciá-la
+
+Thread t = new Thread(tLogic, "My thread");
+t.start();
+
+new Thread(tLogic, "My thread") cria um objeto Thread que vai executar a lógica de tLogic, e dá a ela o nome "My thread" (útil para depuração e logs).
+t.start() inicia a thread: a JVM cria uma nova linha de execução e chama o método run() em paralelo ao restante do programa.
+Ponto importante
+
+Você deve chamar start(), e não run() diretamente. Se chamar t.run(), o código executa na thread atual, como uma chamada de método normal, sem criar concorrência nenhuma.
+
+3. AsyncTask
+
+O problema que ele resolve
+
+No Android, a thread principal (UI thread) cuida da interface. Se você fizer uma operação lenta nela, como baixar uma imagem da rede, 
+o app congela (e o Android até proíbe acesso à rede na thread principal). O AsyncTask permite fazer o trabalho pesado em segundo plano e depois atualizar a tela com o resultado.
+
+O que cada parte faz
+
+public void onClick(View v) {
+    new DownloadImageTask().execute("http://...");
+}
+
+Quando o usuário clica em um botão, cria a tarefa e a inicia com execute(), passando a URL da imagem.
+
+protected Bitmap doInBackground(String... urls) {
+    return loadImageFromNetwork(urls[0]);
+}
+
+Roda em uma thread separada (background). Pega a primeira URL recebida e baixa a imagem. O que for retornado aqui (um Bitmap) é enviado automaticamente para o próximo método.
+
+protected void onPostExecute(Bitmap result) {
+    mImageView.setImageBitmap(result);
+}
+
+Roda de volta na UI thread, depois que o download termina. Recebe o Bitmap e mostra na ImageView. Aqui é seguro mexer na interface.
+
+O fluxo (o que o slide chama de "Fluxo do AsyncTask")
+Clique do usuário → execute() é chamado
+doInBackground() baixa a imagem em segundo plano
+onPostExecute() exibe a imagem na tela
+
+O que o código faz
+
+public void onClick(View v) {
+    new Thread(new Runnable() {
+        public void run() {
+            final Bitmap b = loadImageFromNetwork(...);
+            mImageView.post(new Runnable() {   // update UI
+                public void run() {
+                    mImageView.setImageBitmap(b);
+                }
+            });
+        }
+    }).start();
+}
+Clique → cria uma nova Thread e dá start() (igual ao primeiro slide que você mandou).
+Dentro da thread (background) → baixa a imagem com loadImageFromNetwork().
+mImageView.post(...) → como você não pode mexer na interface fora da UI thread, o post() pega um Runnable e o envia de volta para a UI thread, que então executa setImageBitmap(b).
+
+1. publishProgress() → onProgressUpdate()
+
+Dentro do doInBackground() (que roda em background), você não pode mexer na interface. Mas às vezes quer avisar o usuário do andamento, por exemplo "30% baixado". Para isso:
+
+Você chama publishProgress(valor) dentro do doInBackground(), quantas vezes quiser.
+Cada chamada faz o Android executar onProgressUpdate(valor) na UI thread, onde é seguro atualizar uma ProgressBar, por exemplo.
+
+private class DownloadImageTask extends AsyncTask<String, Integer, Bitmap> {
+
+    protected Bitmap doInBackground(String... urls) {
+        for (int i = 0; i <= 100; i += 10) {
+            // ... baixa um pedaço ...
+            publishProgress(i);          // avisa o progresso
+        }
+        return bitmap;
+    }
+
+    protected void onProgressUpdate(Integer... progress) {
+        mProgressBar.setProgress(progress[0]);   // roda na UI thread
+    }
+}
+
+O tipo do meio em AsyncTask<String, Integer, Bitmap> é justamente o tipo do progresso.
+
+2. Cancelar a tarefa
+
+"A qualquer momento, de qualquer thread" significa que você pode chamar:
+
+task.cancel(true);
+
+1)R: Antes de pressionar "Stop", o depurador mostrava duas threads da aplicação: a thread principal (main), 
+responsável pela interface, e a worker thread (Thread-2), que executava o contador. Ao pressionar "Stop", 
+o método t.interrupt() interrompeu a worker thread durante o Thread.sleep(), lançando uma InterruptedException. 
+O bloco catch executou break, o ciclo while terminou e o método run() chegou ao fim, fazendo com que a worker thread fosse destruída. Apenas a thread principal permaneceu em execução.
+
+2.a)R: aplicação permite baixar uma imagem da internet. Ao pressionar o botão "Download file", é criada uma worker thread que abre a ligação à URL e descodifica a imagem num Bitmap,
+ registando no Logcat o sucesso ou a falha. Ao executar a operação de rede numa thread separada, evita-se bloquear a thread principal (UI thread), 
+mantendo a interface responsiva. O segundo botão destina-se a implementar a mesma operação usando um Handler, para comunicar o resultado da worker thread à UI thread.
+
+O Bundle é uma classe do Android que guarda dados em pares chave → valor (como um pequeno dicionário). Serve para passar informação entre ecrãs ou guardar o estado de uma Activity
+
+O Message é um objeto que carrega dados de uma thread para um Handler. É o "envelope" que tu envias, e o handleMessage é quem o recebe e abre.
+
+O Handler é o carteiro entre threads. Ele faz duas coisas:
+
+- Recebe mensagens (ou tarefas) enviadas de qualquer thread.
+- Entrega-as na thread onde foi criado, normalmente a thread principal (a da interface).
+
+iii)R: imageUrl.openStream() abre a ligação ao endereço e devolve um InputStream, ou seja, os bytes da imagem a chegar.
+BitmapFactory.decodeStream(...) lê esses bytes e converte-os num Bitmap, que é o formato que o ImageView consegue mostrar.
+
+iv)R: ## Papel da variável `handler`
+
+O `handler` é o **ponto de entrada da fila de mensagens do Consumer**. Os Producers não falam diretamente com o Consumer: eles chamam `handler.sendEmptyMessage(number)`, que coloca o número na fila. O Consumer, na sua própria thread, vai retirando as mensagens dessa fila e processa-as no `handleMessage`.
+
+Repara que o `handler` é criado **dentro da thread do Consumer** (depois do `Looper.prepare()`). Por isso, está ligado ao Looper dessa thread, e **o `handleMessage` corre na thread do Consumer**, não na principal. Isto é diferente do que vimos antes com `Looper.getMainLooper()`.
+
+## O que é um Looper?
+
+O `Looper` é o objeto que **faz uma thread ficar a ouvir mensagens**. Uma thread normal executa o `run()` e termina. Com um Looper, a thread fica viva num ciclo infinito: espera uma mensagem na fila, entrega-a ao Handler, e volta a esperar.
+
+Cada Looper tem uma **MessageQueue** (a fila). As duas chamadas no código:
+
+- `Looper.prepare()` cria o Looper e a fila para a thread atual.
+- `Looper.loop()` inicia o ciclo infinito. Tudo o que está depois dele no `run()` só executa quando o Looper for terminado.
+
+A thread principal do Android já tem um Looper criado automaticamente, e é por isso que ali não precisas de `prepare()` nem `loop()`.
+
+## Como funciona o programa
+
+```
+Producer A ──┐
+             ├── handler.sendEmptyMessage(n) ──► [MessageQueue] ──► Looper ──► handleMessage()
+Producer B ──┘                                    (thread Consumer)
+```
+
+1. No `onCreate`, o Consumer arranca e cria o Looper e o Handler.
+2. Espera-se 1 segundo (`Thread.sleep(1000)`) para garantir que o `handler` já foi criado. Sem isto, os Producers poderiam chamar `handler.sendEmptyMessage` com `handler == null` e dar `NullPointerException`.
+3. Os Producers A e B geram, cada um, um número aleatório (0 a 99) a cada 500 ms e enviam-no.
+4. O Consumer recebe e verifica se o número é par ou ímpar.
+
+## Interpretação do LogCat
+
+Vais ver linhas deste tipo (os números variam):
+
+```
+D/Producer A: 42
+D/Producer B: 17
+D/Consumer: 42 is divisible by 2
+D/Consumer: 17 is not divisible by 2
+D/Producer A: 63
+D/Producer B: 8
+D/Consumer: 63 is not divisible by 2
+D/Consumer: 8 is divisible by 2
+```
+
+- A tag `Producer A` / `Producer B` mostra quem produziu o número.
+- A tag `Consumer` mostra o resultado do processamento.
+- A ordem entre A e B pode variar, porque são threads concorrentes, mas o Consumer processa **uma mensagem de cada vez, pela ordem em que chegaram à fila**.
+- Cada 500 ms aparecem 2 produções e 2 consumos.
+
+## Resumo para a resposta
+
+- **`handler`**: objeto que permite enviar mensagens para a fila da thread do Consumer e define como as tratar (`handleMessage`).
+- **`Looper`**: mecanismo que mantém uma thread em ciclo, a retirar mensagens da sua `MessageQueue` e a entregá-las ao Handler correspondente.
+
+O sendEmptyMessage(int what) é uma forma curta de enviar uma mensagem que só tem um número (o what) e mais nada: sem Bundle, sem objeto, sem dados extra.
+ "Empty" (vazia) significa que a mensagem não carrega conteúdo além desse código.
+
+-Exercicio 2-
+Não funcionava porque o FileUtil montava o caminho da pasta à mão, juntando Environment.getExternalStorageDirectory() 
+com /Android/data/<package>/files/, e esse método é antigo e foi desencorajado a partir do Android 10, quando o sistema passou
+ a restringir o acesso direto ao armazenamento externo (scoped storage). Além disso, o código ainda chamava dir.createNewFile()
+ logo depois de dir.mkdirs(), o que tenta criar um ficheiro com o mesmo nome da pasta e pode falhar ou deixar a pasta num estado inválido
+. Resultado: a escrita do test.txt falhava (o erro ficava escondido no Logcat) e, ao ler, o ficheiro não existia. Ao trocar por getExternalFilesDir(null
+), passaste a usar o método oficial do Android, que é o próprio sistema a devolver, e a criar se necessário, a pasta privada da tua app no armazenamento externo
+. Como essa pasta pertence à app, o sistema permite ler e escrever nela sem permissões e sem depender do caminho manual, por isso o ficheiro passou a ser criado e lido corretamente.
+
+O que é um FileOutputStream?
+
+É a classe do Java que serve para escrever bytes num ficheiro. É o caminho contrário do FileInputStream (que lê).
+
+
+1.a)R: A aplicação guarda e recupera texto no armazenamento interno privado da própria app, usando as funções `openFileOutput` e `openFileInput` do Android. Na escrita,
+ o método `write()` chama `openFileOutput("test.txt", Context.MODE_PRIVATE)`, que abre (ou cria) o ficheiro e devolve um `FileOutputStream`;
+ o texto do `EditText` é convertido em bytes com `getBytes()` e gravado com `fos.write(...)`, substituindo o conteúdo anterior porque o modo `MODE_PRIVATE` sobrescreve o ficheiro,
+ e no `finally` o stream é fechado para libertar o recurso. Na leitura, o método `read()` chama `openFileInput("test.txt")`, que devolve um `FileInputStream`;
+ este é envolvido num `Scanner`, que lê o ficheiro linha a linha num ciclo `while (scanner.hasNextLine())`, juntando cada linha (mais o separador `LINE_SEP`) num `StringBuilder`
+, cujo conteúdo é no fim apresentado no `TextView` com `output.setText(...)`, fechando também o `fis` e o `scanner` no `finally`. Como o ficheiro está na pasta interna da app, 
+só ela lhe tem acesso e não são necessárias permissões. 
+O ficheiro de dados acedido pela aplicação chama-se **`test.txt`**, guardado em `/data/data/<package>/files/` (neste caso, a pasta interna do pacote `ao.co.isptec.aplm.fileexplorer`).
+
+2)R: O ficheiro de dados foi localizado no sistema de ficheiros do dispositivo com a ferramenta adb. Primeiro, executei adb devices, que listou o dispositivo ligado (R83Y903A36Y)
+. Depois abri um shell com adb shell e, como o dispositivo não tem acesso root, usei run-as ao.co.isptec.aplm.fileexplorer para entrar na pasta privada da aplicação
+ (/data/data/ao.co.isptec.aplm.fileexplorer, acessível também por /data/user/0/...). Aí encontrei as pastas cache, code_cache, files e shared_prefs; dentro de files encontra-se o
+ ficheiro test.txt. Ao executar cat files/test.txt, o conteúdo apresentado foi "<o teu texto>", que corresponde exatamente ao texto introduzido no campo de entrada 
+da aplicação antes de carregar em Write, confirmando que a escrita foi feita corretamente no armazenamento interno.
+
+-Comandos-
+adb devices
+adb shell
+run-as ao.co.isptec.aplm.fileexplorer
+ls
+cd files
+ls
+cat test.txt
+
+
+2)R: 

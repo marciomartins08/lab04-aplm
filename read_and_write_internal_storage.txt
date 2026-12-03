@@ -1,0 +1,178 @@
+Este método escreve o texto do campo input num ficheiro test.txt no armazenamento interno (a pasta privada da app). Linha a linha:
+-write-
+
+java
+private void write() {
+
+Declara o método write(). É chamado quando carregas no botão Write. Não devolve nada (void).
+
+java
+FileOutputStream fos = null;
+
+Declara a variável que vai escrever bytes no ficheiro. Começa a null para poder ser vista no finally, fora do try.
+
+java
+try {
+
+Inicia o bloco onde correm as operações que podem falhar (abrir e escrever ficheiros lança exceções).
+
+java
+fos = openFileOutput("test.txt", Context.MODE_PRIVATE);
+
+Abre (ou cria) o ficheiro test.txt na pasta interna da app e devolve um FileOutputStream ligado a ele. MODE_PRIVATE significa que só a tua app pode aceder ao ficheiro, e que, se já existir, o conteúdo é substituído. Outro modo é MODE_APPEND, que acrescenta ao fim.
+
+java
+fos.write(input.getText().toString().getBytes());
+
+Faz três coisas encadeadas: input.getText() obtém o texto do EditText, .toString() converte-o para String, .getBytes() converte a String em bytes. O fos.write(...) grava esses bytes no ficheiro, porque um FileOutputStream só escreve bytes.
+
+java
+Toast.makeText(this, "File written", Toast.LENGTH_SHORT).show();
+
+Mostra uma mensagem curta no ecrã a avisar que o ficheiro foi escrito.
+
+java
+input.setText("");
+output.setText("");
+
+Limpa o campo de entrada e o campo de saída, para o ecrã ficar pronto para a próxima ação.
+
+java
+} catch (FileNotFoundException e) {
+    Log.e(Constants.LOG_TAG, "File not found", e);
+
+Se o ficheiro não puder ser aberto ou criado, regista um erro no Logcat (Log.e = nível erro) com a mensagem e a exceção.
+
+java
+} catch (IOException e) {
+    Log.e(Constants.LOG_TAG, "IO problem", e);
+
+Se houver um problema ao escrever (disco cheio, falha de I/O, etc.), regista o erro no Logcat.
+
+java
+} finally {
+
+Este bloco corre sempre, quer tenha havido erro ou não. É o sítio certo para libertar recursos.
+
+java
+try {
+    fos.close();
+} catch (IOException e) {
+    Log.d("FileExplorer", "Close error.");
+}
+
+Fecha o ficheiro, o que liberta o recurso e garante que os dados são realmente gravados. O close() também pode lançar IOException, por isso precisa do seu próprio try/catch. Log.d regista uma mensagem de debug se o fecho falhar.
+
+Um problema neste código
+
+Se o openFileOutput falhar, o fos continua null e o fos.close() no finally provoca um NullPointerException, que o catch (IOException) não apanha. A forma correta é:
+
+java
+if (fos != null) {
+    fos.close();
+}
+
+Ou, mais simples, usar try-with-resources:
+
+java
+try (FileOutputStream fos = openFileOutput("test.txt", Context.MODE_PRIVATE)) {
+    fos.write(input.getText().toString().getBytes());
+    Toast.makeText(this, "File written", Toast.LENGTH_SHORT).show();
+    input.setText("");
+    output.setText("");
+} catch (IOException e) {
+    Log.e(Constants.LOG_TAG, "IO problem", e);
+}
+
+(FileNotFoundException já é uma subclasse de IOException, por isso um único catch chega.)
+
+-read-
+Este método é o par do write(): lê o ficheiro test.txt do armazenamento interno e mostra o conteúdo no output. Linha a linha:
+
+java
+private void read() {
+
+Declara o método read(), chamado quando carregas no botão Read.
+
+java
+FileInputStream fis = null;
+Scanner scanner = null;
+
+Declara as duas variáveis de leitura. O FileInputStream lê bytes do ficheiro e o Scanner facilita a leitura linha a linha. Começam a null para o finally as poder ver.
+
+java
+StringBuilder sb = new StringBuilder();
+
+Cria um objeto para ir juntando o texto lido, linha após linha. É mais eficiente do que concatenar Strings com + num ciclo.
+
+java
+fis = openFileInput("test.txt");
+
+Abre o ficheiro test.txt da pasta interna da app para leitura. É o equivalente de openFileOutput, mas para ler. Se o ficheiro não existir (por exemplo, se nunca carregaste em Write), lança FileNotFoundException.
+
+java
+scanner = new Scanner(fis);
+
+Cria um Scanner ligado ao stream. Ele converte os bytes em texto e permite ler uma linha de cada vez.
+
+java
+while (scanner.hasNextLine()) {
+    sb.append(scanner.nextLine() + LINE_SEP);
+}
+
+Ciclo de leitura: hasNextLine() pergunta se ainda há mais uma linha; nextLine() lê essa linha. Cada linha é acrescentada ao StringBuilder, seguida de LINE_SEP (a constante com a quebra de linha, normalmente System.getProperty("line.separator")), porque o nextLine() remove a quebra de linha.
+
+java
+Toast.makeText(this, "File read", Toast.LENGTH_SHORT).show();
+
+Mostra a mensagem "File read" a confirmar a leitura.
+
+java
+} catch (FileNotFoundException e) {
+    Log.e(Constants.LOG_TAG, "File not found", e);
+
+Se o ficheiro não existir, regista o erro no Logcat. Repara que, neste caso, o Toast não aparece e a app não crasha.
+
+java
+} finally {
+    if (fis != null) {
+        try {
+            fis.close();
+        } catch (IOException e) {
+            Log.d("FileExplorer", "Close error.");
+        }
+    }
+    if (scanner != null) {
+        scanner.close();
+    }
+}
+
+Corre sempre, com ou sem erro, e liberta os recursos. Fecha o fis (com try/catch porque o close() pode lançar IOException) e depois o scanner. Aqui o código já verifica != null, ao contrário do write(), o que é o correto.
+
+java
+output.setText(sb.toString());
+
+Fora do try, mostra no TextView o texto acumulado. Se o ficheiro não existia, o sb está vazio, por isso o output fica vazio.
+
+Fluxo completo
+
+openFileInput abre o ficheiro → Scanner lê linha a linha → StringBuilder junta tudo → output.setText mostra o resultado.
+
+Versão mais curta
+
+Com try-with-resources, o finally desaparece (fechar o Scanner já fecha o fis por baixo):
+
+java
+private void read() {
+    StringBuilder sb = new StringBuilder();
+    try (FileInputStream fis = openFileInput("test.txt");
+         Scanner scanner = new Scanner(fis)) {
+        while (scanner.hasNextLine()) {
+            sb.append(scanner.nextLine()).append(LINE_SEP);
+        }
+        Toast.makeText(this, "File read", Toast.LENGTH_SHORT).show();
+    } catch (IOException e) {
+        Log.e(Constants.LOG_TAG, "File not found", e);
+    }
+    output.setText(sb.toString());
+}

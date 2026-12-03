@@ -1,0 +1,65 @@
+Este método escreve o texto do campo input num ficheiro test.txt no armazenamento externo (a pasta da app no "sdcard"), em vez do armazenamento interno que viste no outro write(). Linha a linha:
+
+java
+private void write() {
+
+Declara o método write(), chamado quando carregas no botão Write.
+
+java
+if (FileUtil.isExternalStorageWritable()) {
+
+Pergunta ao FileUtil se o armazenamento externo está disponível para escrita. Por baixo, ele compara Environment.getExternalStorageState() com MEDIA_MOUNTED. Isto é necessário porque o armazenamento externo pode estar desmontado (cartão SD removido, por exemplo). Se estiver, entra no if; senão, vai para o else.
+
+java
+File dir = getExternalFilesDir(null);
+
+Pede ao Android a pasta privada da tua app no armazenamento externo. O null significa "a pasta raiz" (sem subpasta como Pictures ou Music). O caminho devolvido é algo como:
+
+/storage/emulated/0/Android/data/ao.co.isptec.aplm.fileexplorer/files
+
+O Android cria a pasta se ainda não existir e não precisas de permissões para a usar.
+
+java
+File file = new File(dir, "test.txt");
+
+Cria um objeto File que representa o caminho completo dir/test.txt. Nesta linha o ficheiro ainda não foi criado, é só uma referência ao caminho.
+
+java
+FileUtil.writeStringAsFile(input.getText().toString(), file);
+
+Obtém o texto do EditText como String e chama o método do FileUtil que cria o ficheiro (se não existir) e escreve lá o conteúdo, substituindo o que lá estava. Por baixo usa um BufferedWriter e fecha-o no fim.
+
+java
+Toast.makeText(this, "File written", Toast.LENGTH_SHORT).show();
+
+Mostra a mensagem "File written" no ecrã.
+
+java
+input.setText("");
+output.setText("");
+
+Limpa o campo de entrada e o de saída.
+
+java
+} else {
+    Toast.makeText(this, "External storage not writable", Toast.LENGTH_SHORT).show();
+}
+
+Se o armazenamento externo não estiver disponível, avisa o utilizador com um Toast e não escreve nada.
+
+Diferença em relação ao armazenamento interno
+				Interno (openFileOutput)	Externo (getExternalFilesDir)
+Pasta				/data/data/<package>/files	/sdcard/Android/data/<package>/files
+Acesso				Só a app			A app, e o utilizador (pelo PC/gestor de ficheiros)
+Pode não estar disponível	Não				Sim, por isso o teste isExternalStorageWritable()
+Escrita feita com		FileOutputStream			File + BufferedWriter (via FileUtil)
+
+o ficheiro de dados é guardado no armazenamento externo, e não no armazenamento interno. No método write(), a aplicação começa por verificar, com FileUtil.isExternalStorageWritable()
+, se o armazenamento externo está disponível para escrita. Depois obtém a pasta privada da aplicação nessa área com getExternalFilesDir(null), cria um objeto File chamado test.txt 
+dentro dela e grava lá o texto do campo de entrada através de FileUtil.writeStringAsFile, que usa um BufferedWriter e substitui o conteúdo anterior. Apesar do nome,
+ "armazenamento externo" não significa necessariamente cartão SD: no Android é uma área de armazenamento partilhada que, na maioria dos telemóveis
+ (incluindo o meu, que não tem cartão SD), fica na própria memória do aparelho, acessível pelo caminho /sdcard, que é um atalho para /storage/emulated/0.
+ Por isso, o ficheiro test.txt encontra-se em /sdcard/Android/data/ao.co.isptec.aplm.fileexplorer/files/, e pode ser consultado com o comando
+ adb shell cat /sdcard/Android/data/ao.co.isptec.aplm.fileexplorer/files/test.txt. Ao contrário do armazenamento interno (/data/data/<package>/files),
+ esta pasta não exige permissões na própria aplicação e pode ser acedida pelo utilizador, por exemplo através do computador, mas pode ficar indisponível se o armazenamento for desmontado,
+ razão pela qual o código faz sempre a verificação prévia.
